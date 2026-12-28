@@ -1,0 +1,42 @@
+<!doctype html><meta name=viewport content="width=device-width,initial-scale=1"><style>
+:root{--o:#f4621f;--i:#4a2112;--b:#fbeee4}*{box-sizing:border-box;font-family:sans-serif}
+body{margin:0;background:var(--b);color:var(--i);padding:18px 16px 96px}h1{margin:0 0 12px}
+input,select,textarea{width:100%;padding:13px;border:1px solid #f0d3c0;border-radius:24px;background:#fff;margin:0 0 10px;font-size:15px}textarea{border-radius:16px}
+button,.btn{background:var(--o);color:#fff;border:0;border-radius:28px;padding:13px 20px;font-weight:700;transition:transform .15s}button:active,.btn:active{transform:scale(.93)}.alt{background:#fff;color:var(--o)}
+.card{display:flex;gap:12px;background:#fff;border-radius:14px;padding:10px;margin-bottom:10px;animation:in .3s}.card img{width:96px;height:86px;object-fit:cover;border-radius:10px}
+.full{width:100%;border-radius:18px;animation:in .3s}small{color:#8a6a5c}li{margin:6px 0}
+nav{position:fixed;bottom:0;left:0;right:0;background:#fff;display:flex;justify-content:space-around;padding:12px;border-radius:26px 26px 0 0}
+#busy{position:fixed;inset:0;background:#fbeee4ee;display:none;place-content:center;text-align:center}#busy b{font-size:60px;animation:bob .8s infinite alternate}
+@keyframes in{from{opacity:0;transform:translateY(14px)}}@keyframes bob{to{transform:translateY(-16px) rotate(8deg)}}
+</style><main id=m></main>
+<nav><button class=alt onclick=home()>Recipes</button><label class=btn>Scan page<input type=file accept=image/* hidden onchange=pick(this)></label><button class=alt onclick=settings()>Settings</button></nav>
+<div id=busy><b>🍲</b><p>Reading your recipe…</p></div>
+<script>
+let db,all=[],view='home',cur;
+const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';');
+const yt=u=>(String(u).match(/(?:youtu\.be\/|v=|shorts\/|live\/)([\w-]{11})/)||[])[1];
+const o=indexedDB.open('rb',1);o.onupgradeneeded=()=>o.result.createObjectStore('r',{keyPath:'id'});
+const ready=new Promise(f=>o.onsuccess=()=>{db=o.result;load(f)});
+function load(f){db.transaction('r').objectStore('r').getAll().onsuccess=e=>{all=e.target.result.reverse();f&&f();if(view=='home')home()}}
+function save(r){db.transaction('r','readwrite').objectStore('r').put(r).onsuccess=()=>load();show(r)}
+function home(){view='home';m.innerHTML='<h1>RasoiBook</h1><input placeholder="Search dish or ingredient" oninput=list(this.value)><input placeholder="Paste a YouTube link, then press enter" onchange=addLink(this.value)><div id=l></div>';list('')}
+function list(q){$('#l').innerHTML=all.filter(r=>JSON.stringify([r.title,r.ingredients]).toLowerCase().includes(q.toLowerCase())).map(r=>`<div class=card onclick="show(all.find(x=>x.id==${r.id}))">${r.img||r.video?`<img src="${r.img||'https://img.youtube.com/vi/'+yt(r.video)+'/mqdefault.jpg'}">`:''}<div><b>${esc(r.title)}</b><br><small>${r.ingredients.length} ingredients, ${r.steps.length} steps</small></div></div>`).join('')||'<p>Scan a page from your recipe book or share a YouTube link to add your first recipe.</p>'}
+function show(r){view='show';cur=r;scrollTo(0,0);const ul=(a,t)=>`<h3>${t[1]}</h3><${t[0]}>${a.map(x=>'<li>'+esc(x)+'</li>').join('')}</${t[0]}>`;
+m.innerHTML=`<h1>${esc(r.title)}</h1>${r.img?`<img class=full src="${r.img}">`:''}${r.video?`<p><a class=btn href="https://youtu.be/${yt(r.video)}">Watch video</a></p>`:''}${ul(r.ingredients,['ul','Ingredients'])}${ul(r.steps,['ol','Steps'])}<p>${esc(r.notes)}</p><button onclick=edit()>Edit</button> <button class=alt onclick=del()>Delete</button>`}
+function edit(){view='edit';const r=cur;m.innerHTML=`<input id=t value="${esc(r.title)}"><small>One ingredient per line</small><textarea id=g rows=9>${esc(r.ingredients.join('\n'))}</textarea><small>One step per line</small><textarea id=s rows=9>${esc(r.steps.join('\n'))}</textarea><button onclick=keep()>Save recipe</button>`}
+function keep(){const L=i=>$(i).value.split('\n').filter(x=>x.trim());save({...cur,title:$('#t').value,ingredients:L('#g'),steps:L('#s')})}
+function del(){if(del.id==cur.id){db.transaction('r','readwrite').objectStore('r').delete(cur.id).onsuccess=()=>load();home()}else{del.id=cur.id;event.target.textContent='Tap again to delete'}}
+function settings(){view='set';m.innerHTML=`<h1>Settings</h1><p>Gemini API key (free from aistudio.google.com)</p><input id=k type=password value="${esc(localStorage.k)}"><p>Model</p><input id=md value="${esc(localStorage.md||'gemini-flash-latest')}"><p>Recipe language</p><select id=lg><option>Same as source<option>English<option>Marathi<option>Hindi</select><button onclick="localStorage.k=k.value.trim();localStorage.md=md.value.trim();localStorage.lg=lg.value;home()">Save settings</button>`;lg.value=localStorage.lg||'Same as source'}
+const PROMPT=`Extract recipes as a JSON array of {title,ingredients:[string],steps:[string],notes}. Sources are often handwritten Marathi home recipe books: अंडी eggs, तूप ghee, साखर sugar, सोजी semolina, मैदा refined flour, दूध milk, गुळ jaggery. A page may hold several recipes: return each. Keep quantities exactly as written, respect struck-out text, never invent amounts or steps; put anything unclear or cut off in notes, marked (?). Output language: `;
+async function ask(part){if(!localStorage.k){settings();alertMsg('Add your Gemini key first, then try again.');return}
+busy.style.display='grid';try{const res=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${localStorage.md||'gemini-flash-latest'}:generateContent`,{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':localStorage.k},body:JSON.stringify({contents:[{parts:[part,{text:PROMPT+(localStorage.lg||'Same as source')}]}],generationConfig:{responseMimeType:'application/json'}})});
+const j=await res.json();if(!res.ok)throw Error(j.error.message);return [].concat(JSON.parse(j.candidates[0].content.parts.map(p=>p.text||'').join('')))}
+catch(e){alertMsg('Could not read it: '+e.message)}finally{busy.style.display='none'}}
+function alertMsg(t){m.insertAdjacentHTML('afterbegin',`<p><b>${esc(t)}</b></p>`);scrollTo(0,0)}
+async function add(part,extra){await ready;const a=await ask(part);const list=a&&a.length?a:[{title:'Untitled recipe'}];
+list.reverse().forEach((r,i)=>save({ingredients:[],steps:[],notes:'',title:'Recipe',...r,...extra,id:Date.now()+i}))}
+function addImage(src){const im=new Image;im.onload=()=>{const c=document.createElement('canvas'),s=Math.min(1,1800/Math.max(im.width,im.height));c.width=im.width*s;c.height=im.height*s;c.getContext('2d').drawImage(im,0,0,c.width,c.height);const d=c.toDataURL('image/jpeg',.85);add({inlineData:{mimeType:'image/jpeg',data:d.split(',')[1]}},{img:d})};im.src=src}
+function pick(i){const f=new FileReader;f.onload=()=>addImage(f.result);i.files[0]&&f.readAsDataURL(i.files[0]);i.value=''}
+function addLink(t){const id=yt(t);if(!id)return alertMsg('That is not a YouTube link.');const u='https://www.youtube.com/watch?v='+id;add({fileData:{fileUri:u}},{video:u})}
+function back(){if(view=='home')return false;home();return true}
+</script>
