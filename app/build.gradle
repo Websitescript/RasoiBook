@@ -1,6 +1,0 @@
-plugins{id 'com.android.application'}
-android{namespace 'com.rasoibook.app';compileSdk 34
- defaultConfig{applicationId 'com.rasoibook.app';minSdk 24;targetSdk 34
-  versionCode((System.getenv('GITHUB_RUN_NUMBER')?:'1') as int);versionName '2.0'}
- signingConfigs{app{storeFile file('app.p12');storeType 'pkcs12';storePassword 'rasoibook';keyAlias 'app';keyPassword 'rasoibook'}}
- buildTypes{release{signingConfig signingConfigs.app}}}
